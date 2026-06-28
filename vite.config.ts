@@ -657,7 +657,7 @@ sysPrompt += `\n\n${styles[aiStyle||'温柔陪伴']||styles['温柔陪伴']}`;
               // Strip parenthetical actions: （xxx）, [xxx], (xxx)
               reply = reply.replace(/[（(][^）)]*[）)]/g, '').replace(/\[[^\]]*\]/g, '').replace(/\s+/g, ' ').trim();
               res.end(JSON.stringify({reply}));
-            } catch(e:any) { res.statusCode=500; res.end(JSON.stringify({error:err})); }
+            } catch(e:any) { res.statusCode=500; res.end(JSON.stringify({error:e.message || 'AI 回复失败'})); }
           });
         });
 

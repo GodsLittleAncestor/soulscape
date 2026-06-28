@@ -242,7 +242,7 @@ async function getPlaylistPlayableSongs(playlistId, cookie, resultLimit) {
 }
 
 const app = express();
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '10mb' }));
 
 function createDefaultPlaylists() {
   return [
@@ -530,8 +530,6 @@ function writeUsers(users) {
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
   writeFileSync(USERS_FILE, JSON.stringify(users, null, 2));
 }
-
-app.use(express.json({ limit: '10mb' }));
 
 app.post('/api/auth/register', async (req, res) => {
   try {
