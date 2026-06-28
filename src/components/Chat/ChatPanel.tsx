@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { Send, Mic, MicOff, X, Volume2, VolumeX, BookOpen, Loader2, Trash2 } from 'lucide-react';
 import { getUserPrompt } from './AuthPanel';
 import * as faceapi from '@vladmandic/face-api';
@@ -6,6 +6,15 @@ import * as faceapi from '@vladmandic/face-api';
 const EXPRESSION_MAP: Record<string, string> = {
   happy: '开心', neutral: '中性', sad: '难过', angry: '愤怒',
   fearful: '恐惧', surprised: '惊讶', disgusted: '愤怒'
+};
+
+const EMOTION_COLORS: Record<string, string> = {
+  '开心': '#fbbf24', '难过': '#a78bfa', '愤怒': '#f87171',
+  '惊讶': '#fb923c', '恐惧': '#9ca3af', '中性': '#94a3b8',
+};
+
+const STYLE_RATE: Record<string, number> = {
+  '温柔陪伴': 0.85, '理性分析': 0.95, '犀利点醒': 1.10, '幽默调侃': 1.20,
 };
 
 interface Message {
@@ -212,10 +221,6 @@ export function ChatPanel({ currentEmotion, currentPosture, aiStyle, lifeContext
 
   const audioRef = useRef<HTMLAudioElement>(null);
 
-  const STYLE_RATE: Record<string, number> = {
-    '温柔陪伴': 0.85, '理性分析': 0.95, '犀利点醒': 1.10, '幽默调侃': 1.20,
-  };
-
   const voicesReady = useRef(false);
 
   // Pre-load voices - they load async in Chrome
@@ -270,13 +275,6 @@ export function ChatPanel({ currentEmotion, currentPosture, aiStyle, lifeContext
 
   return (
     <div className="h-full flex flex-col rounded-2xl overflow-hidden" style={{ background: 'rgba(2,4,10,0.85)', border: '1px solid rgba(255,255,255,0.06)' }}>
-      <style>{`
-        .chat-scroll::-webkit-scrollbar { width: 4px; }
-        .chat-scroll::-webkit-scrollbar-track { background: transparent; }
-        .chat-scroll::-webkit-scrollbar-thumb { background: transparent; border-radius: 2px; }
-        .chat-scroll:hover::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.06); }
-        .chat-scroll::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.12); }
-      `}</style>
       {/* Header - taller for camera */}
       <div className="flex items-center gap-3 px-4 py-2.5 border-b border-white/[0.04]">
         {/* Left: camera toggle + camera feed */}
@@ -304,7 +302,7 @@ export function ChatPanel({ currentEmotion, currentPosture, aiStyle, lifeContext
         {/* Right: emotion + posture stack */}
         <div className="flex flex-col items-end gap-0.5 mr-1">
           <span className="text-[11px] font-medium leading-none"
-            style={{ color: currentEmotion === '开心' ? '#fbbf24' : currentEmotion === '难过' ? '#a78bfa' : currentEmotion === '愤怒' ? '#f87171' : currentEmotion === '惊讶' ? '#fb923c' : currentEmotion === '恐惧' ? '#9ca3af' : '#94a3b8' }}>
+            style={{ color: EMOTION_COLORS[currentEmotion] || '#94a3b8' }}>
             {currentEmotion}
           </span>
           <span className="text-[10px] text-white/25 leading-none">{currentPosture}</span>
