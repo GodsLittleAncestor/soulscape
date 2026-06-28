@@ -188,7 +188,7 @@ export function ChatPanel({ currentEmotion, currentPosture, aiStyle, lifeContext
     try {
       const res = await fetch('/api/chat/generate-diary', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: messages.map(m => ({ role: m.role, content: m.content })) })
+        body: JSON.stringify({ messages: messages.map(m => ({ role: m.role, content: m.content })), emotion: currentEmotion })
       });
       const data = await res.json();
       const diary = data.diary || { title: '今日对话', content: '一段值得记录的时光。' };

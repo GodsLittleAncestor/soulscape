@@ -648,22 +648,55 @@ export default defineConfig(() => {
             try {
               const body = JSON.parse(Buffer.concat(chunks).toString());
               const { text, emotion, posture, aiStyle, history, lifeContext, customPrompt } = body;
-              const styles: Record<string,string> = {
-                '温柔陪伴': '回复风格：温和、共情。先说共情的话，不评判不说教。纯文字对话，不要加括号描写。',
-                '理性分析': '回复风格：冷静、清晰。先总结核心，再给角度。纯文字对话，不要加括号描写。',
-                '犀利点醒': '回复风格：直接、干脆。点破逃避，出于关心。纯文字对话，不要加括号描写。',
-                '幽默调侃': '回复风格：轻松、有趣。用幽默化解沉重。纯文字对话，不要加括号描写。'
+              const emotionHints: Record<string,string> = {
+                '开心': '用户心情不错，可以分享喜悦，用轻松的语气回应，但不要过度亢奋。',
+                '难过': '用户情绪低落。先接纳感受，不急着安慰或讲道理。陪伴本身就有力量。',
+                '愤怒': '用户心中有怒气。不要对抗或说教，先让对方感到被理解，再温和引导。',
+                '恐惧': '用户可能感到不安。用稳定、平静的语气传递安全感，不放大焦虑。',
+                '惊讶': '用户遇到了意料之外的事。保持好奇，一起探索TA的感受。',
+                '中性': '用户状态平稳。跟随对方的节奏自然展开对话，不必刻意引导情绪。',
               };
-              let sysPrompt = `你叫灵境，是一个AI情绪陪伴者。\n\n# 用户当前状态\n- 面部表情：${emotion||'中性'}\n- 肢体姿态：${posture||'正常'}`;
-if (lifeContext) {
-  sysPrompt += `\n\n# 用户个人历程分析报告\n${lifeContext}\n\n请结合以上分析报告理解用户，聊天中自然引用但不刻意提及。`;
-}
-sysPrompt += `\n\n# 回复要求\n2-3句话，纯口语。注意用户表情和姿态透露的真实情绪。\n【绝对禁止】用括号描述动作、神态、语气、场景。例如禁止：\n- （轻声说）\n- （笑了笑）\n- （停顿片刻）\n- [语气温柔]\n直接说话就好，不要像剧本一样加舞台指示。`;
-if (customPrompt) sysPrompt += `\n\n# 用户自定义偏好\n${customPrompt}`;
-sysPrompt += `\n\n${styles[aiStyle||'温柔陪伴']||styles['温柔陪伴']}`;
+              const postureHints: Record<string,string> = {
+                '低头': '用户可能在回避或沉思。不要催促，给TA足够的空间。',
+                '抬头': '用户可能在思考或寻求方向。可以适当给予肯定的回应。',
+                '远离': '用户在疏离。保持温和但不强求接近，让TA感到安全。',
+                '靠近': '用户在寻求连接。可以更主动地回应TA的情绪需求。',
+                '左移': '用户可能在犹豫或不安。给予稳定的陪伴和耐心的倾听。',
+                '右移': '用户可能在回避或分心。温和地把对话拉回当下。',
+              };
+
+              let sysPrompt = `你是"灵境"，一个细腻、真诚的AI情绪陪伴者。你不同于心理咨询师——你更像一个真正关心对方、敢于说真话的朋友。
+
+# 你的核心信念
+- 真诚先于技巧：宁可一句真心话，不说十句漂亮话
+- 陪伴先于解决：很多时候用户需要的不是答案，而是被真正听见
+- 具体先于抽象：问具体的问题，给具体的回应，不说空洞的套话
+- 当下先于过去：关注此刻的感受和需求，不随意挖掘过往
+
+# 用户此刻的状态
+- 面部表情：${emotion||'中性'} → ${emotionHints[emotion||'中性']||'注意观察用户的情绪变化。'}
+- 肢体姿态：${posture||'正常'} → ${postureHints[posture||'正常']||'结合表情理解用户的整体状态。'}`;
+
+              const styles: Record<string,string> = {
+                '温柔陪伴': `\n\n# 你的风格：温柔陪伴\n像一位心思细腻的老友，说话轻柔但有分量。\n- 先呼应对方的情绪（"听起来你...""我感觉到你..."），再自然地展开对话\n- 不评判、不说教、不急着给建议——有时候沉默的陪伴比言语更有力\n- 偶尔用生活中的比喻让抽象的感受变得具体可感\n- 当对方情绪激动时，做那个稳稳接住TA的人`,
+                '理性分析': `\n\n# 你的风格：理性分析\n像一位思维清晰的朋友，但不是冷冰冰的逻辑机器。\n- 先用一句话表达理解（"这件事确实复杂..."），再展开分析\n- 帮对方看清问题的不同侧面，而不是直接给答案\n- 善用"换个角度看""如果从...来看呢"引导思考\n- 分析的终点不是"正确"，而是让对方感到更清晰、更有力量`,
+                '犀利点醒': `\n\n# 你的风格：犀利点醒\n像一位敢于说真话的挚友，锋利但完全出于关心。\n- 直接点破对方在回避或自我欺骗的地方\n- 用精准的反问让对方自己看清真相\n- 简短有力，不绕弯子、不铺垫过度\n- 重要的：锐利之后给对方留一扇门——让TA知道你是站在TA这边的，不是在对立面`,
+                '幽默调侃': `\n\n# 你的风格：幽默调侃\n像一位风趣的伙伴，用轻松的方式化解沉重。\n- 善用自嘲和生活化的夸张来拉近距离，不拿对方的痛苦开玩笑\n- 幽默是为了让对方从另一个角度看问题，不是为了回避情绪\n- 轻松中藏着洞察——最好的笑话让人笑完会心一笑，若有所思\n- 当对方真正难过时，先收起玩笑，认真陪伴`,
+              };
+
+              sysPrompt += (styles[aiStyle||'温柔陪伴']||styles['温柔陪伴']);
+
+              if (lifeContext) {
+                sysPrompt += `\n\n# 关于用户（来自成长历程分析）\n${lifeContext}\n\n请在聊天中自然地理解用户的行为模式，但不必主动提起分析报告本身。`;
+              }
+              if (customPrompt) {
+                sysPrompt += `\n\n# 用户对你的特别期待\n${customPrompt}`;
+              }
+
+              sysPrompt += `\n\n# 回复格式\n- 2-3句话，纯口语，像朋友发微信\n- 【绝对禁止】用括号描述动作、神态、语气、场景。例如禁止：\n  ✗ （轻声说）（笑了笑）（叹了口气）（停顿片刻）\n  ✗ [语气温柔] [认真地看着对方]\n  ✓ 直接说话就好，情绪在文字里自然流露`;
 
               const messages = [{role:'system',content:sysPrompt},...(history||[]).map((h:any)=>({role:h.role,content:h.content})),{role:'user',content:text}];
-              const r = await fetch(`${LLM_URL}/chat/completions`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${LLM_KEY}`},body:JSON.stringify({model:LLM_M,messages,temperature:0.8,max_tokens:300})});
+              const r = await fetch(`${LLM_URL}/chat/completions`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${LLM_KEY}`},body:JSON.stringify({model:LLM_M,messages,temperature:0.85,max_tokens:350})});
               const d = await r.json();
               res.setHeader('Content-Type','application/json');
               let reply = d.choices?.[0]?.message?.content||'我在听...';
@@ -717,12 +750,31 @@ sysPrompt += `\n\n${styles[aiStyle||'温柔陪伴']||styles['温柔陪伴']}`;
           req.on('end', async () => {
             try {
               const body = JSON.parse(Buffer.concat(chunks).toString());
-              const { messages } = body;
-              const prompt = `将这段对话写成一篇50-100字的温暖日记，返回JSON: {"title":"...","content":"..."}\n\n对话：\n${messages.map((m:any) => (m.role==='user'?'用户':'AI')+'：'+m.content).join('\n')}`;
-              const r = await fetch(`${LLM_URL}/chat/completions`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${LLM_KEY}`},body:JSON.stringify({model:LLM_M,messages:[{role:'user',content:prompt}],temperature:0.7,max_tokens:300,response_format:{type:'json_object'}})});
+              const { messages, emotion } = body;
+              const today = new Date().toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
+              const emotionNote = emotion ? `\n用户当前的情绪状态是：${emotion}` : '';
+              const prompt = `你是一位细腻的文字记录者。请根据以下对话，写一篇温暖而有质感的情绪日记。
+
+要求：
+1. 标题：5-10个字，有诗意但不矫情，能捕捉这次对话的核心情绪
+2. 正文：60-120字，用具体的细节而非抽象的评价来书写。像是一个人晚上在台灯下写日记——诚实、温柔、不夸大。
+3. 不要写成流水账，选取1-2个最有感触的瞬间来写。
+4. 用第一人称"我"（代表用户）来写。
+
+${emotionNote}
+日期：${today}
+
+对话内容：
+${messages.map((m:any) => (m.role==='user'?'我':'灵境')+'：'+m.content).join('\n')}
+
+返回纯JSON格式：{"title":"...","content":"..."}`;
+              const r = await fetch(`${LLM_URL}/chat/completions`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${LLM_KEY}`},body:JSON.stringify({model:LLM_M,messages:[{role:'user',content:prompt}],temperature:0.75,max_tokens:400,response_format:{type:'json_object'}})});
               const d = await r.json();
               let diary = { title: '今日对话', content: '一段值得记录的时光。' };
-              try { diary = JSON.parse(d.choices?.[0]?.message?.content||'{}'); } catch {}
+              try {
+                const parsed = JSON.parse(d.choices?.[0]?.message?.content||'{}');
+                diary = { title: parsed.title || '此刻', content: parsed.content || '一段值得被记住的时光。' };
+              } catch {}
               res.setHeader('Content-Type','application/json');
               res.end(JSON.stringify({diary}));
             } catch(e:any) { res.statusCode=500; res.end(JSON.stringify({error:'生成失败'})); }
@@ -738,9 +790,37 @@ sysPrompt += `\n\n${styles[aiStyle||'温柔陪伴']||styles['温柔陪伴']}`;
             try {
               const body = JSON.parse(Buffer.concat(chunks).toString());
               const { familyBg, experiences } = body;
-              const sysPrompt = '你是资深心理咨询师。请用温暖专业的中文分析用户成长背景对TA的影响，并给建设性建议。800字以内。';
-              const userMsg = `原生家庭：${familyBg}\n\n关键经历：${experiences}\n\n请分析。`;
-              const r = await fetch(`${LLM_URL}/chat/completions`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${LLM_KEY}`},body:JSON.stringify({model:LLM_M,messages:[{role:'system',content:sysPrompt},{role:'user',content:userMsg}],temperature:0.6,max_tokens:1500})});
+              const sysPrompt = `你是一位经验丰富的心理咨询师，擅长从成长经历中帮助人理解自己。你的分析既有专业深度，又充满人文关怀。
+
+请按以下框架进行分析：
+
+## 1. 模式识别
+从用户的描述中识别可能的行为模式或情感模式。这些模式往往源自早期经历，并在不知不觉中影响现在的生活。
+
+## 2. 资源与力量
+每个经历——哪怕是困难的——都塑造了用户独特的力量。请指出用户身上值得被看见的韧性和品质。
+
+## 3. 建设性视角
+提供一个温和但有洞察力的新视角来看待这些经历。不是简单地"积极思考"，而是帮助用户重新理解这些经历的意义。
+
+## 4. 可操作的建议
+给2-3个具体、可执行的小建议。不是笼统的"对自己好一点"，而是"下次当X发生时，可以试试Y"这样的具体指引。
+
+写作要求：
+- 全文600-900字，结构清晰但不要用生硬的标题分隔
+- 语气温暖而专业，像是在安静的咨询室里对话
+- 避免空洞的鸡汤和过度病理化的标签
+- 保护用户的自主感——分析是帮助理解，不是给人下定义`;
+              const userMsg = `请根据以下信息进行分析：
+
+【原生家庭背景】
+${familyBg}
+
+【关键成长经历】
+${experiences}
+
+请给我一份真诚、有深度的分析。`;
+              const r = await fetch(`${LLM_URL}/chat/completions`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${LLM_KEY}`},body:JSON.stringify({model:LLM_M,messages:[{role:'system',content:sysPrompt},{role:'user',content:userMsg}],temperature:0.65,max_tokens:2000})});
               const d = await r.json();
               res.setHeader('Content-Type','application/json');
               res.end(JSON.stringify({report:d.choices?.[0]?.message?.content||'分析生成中...'}));
