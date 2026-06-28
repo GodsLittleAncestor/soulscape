@@ -176,6 +176,27 @@ LLM_MODEL=deepseek-chat
 ├── vite.config.ts          # 开发配置 + API 中间件
 └── package.json            # 依赖配置
 ```
+## 常见问题 (FAQ)
+
+### 表情识别不准确怎么办？
+确保面部光照充足、正对摄像头。目前模型在侧脸和暗光下准确率会下降，建议在自然光环境下使用。
+
+### 如何切换 AI 对话风格？
+打开侧边栏 → 点击"聊天风格"按钮 → 选择温柔陪伴 / 理性分析 / 犀利点醒 / 幽默调侃。切换后立即生效。
+
+### API Key 从哪里获取？
+1. 访问 [DeepSeek 开放平台](https://platform.deepseek.com)
+2. 注册账号 → API Keys → 创建新的 API Key
+3. 复制 Key 到 `.env` 文件的 `LLM_API_KEY=` 后面
+
+### 端口被占用怎么办？
+编辑 `.env` 文件，修改 `PORT=4173` 为其他端口（如 `PORT=8080`），然后重启服务。
+
+### 数据存储在哪里？
+- 聊天记录、用户信息存储在浏览器 localStorage
+- 播放列表、用户账号存储在 `data/` 目录（JSON 文件）
+- 不会上传任何用户数据到云端
+
 ## 开源声明
 
 - face-api.js（@vladmandic/face-api）：MIT License，用于浏览器端人脸表情识别
