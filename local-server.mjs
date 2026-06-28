@@ -244,6 +244,50 @@ async function getPlaylistPlayableSongs(playlistId, cookie, resultLimit) {
 const app = express();
 app.use(express.json({ limit: '10mb' }));
 
+// 请求日志中间件
+app.use((req, res, next) => {
+  const start = Date.now();
+  res.on('finish', () => {
+    const ms = Date.now() - start;
+    if (req.path.startsWith('/api/')) {
+      console.log(`${req.method} ${req.path} ${res.statusCode} ${ms}ms`);
+    }
+  });
+  next();
+});
+
+// 统一异步错误处理包装器
+function asyncHandler(fn) {
+  return (req, res, next) => {
+    Promise.resolve(fn(req, res, next)).catch((e) => {
+      console.error(`[${req.method} ${req.path}]`, e.message);
+      res.status(500).json({ error: '服务器内部错误' });
+    });
+  };
+}
+
+// 输入验证工具
+function validate(obj, rules) {
+  for (const [field, checks] of Object.entries(rules)) {
+    const val = obj[field];
+    for (const check of checks) {
+      if (check.required && (val === undefined || val === null || String(val).trim() === '')) {
+        return check.message || `${field} 为必填项`;
+      }
+      if (check.minLength && typeof val === 'string' && val.trim().length < check.minLength) {
+        return check.message || `${field} 至少需要 ${check.minLength} 个字符`;
+      }
+      if (check.maxLength && typeof val === 'string' && val.length > check.maxLength) {
+        return check.message || `${field} 不能超过 ${check.maxLength} 个字符`;
+      }
+      if (check.pattern && typeof val === 'string' && !check.pattern.test(val)) {
+        return check.message || `${field} 格式不正确`;
+      }
+    }
+  }
+  return null;
+}
+
 function createDefaultPlaylists() {
   return [
     { id: 'favorites', name: 'Favorites', songs: [] },
@@ -276,47 +320,34 @@ async function writePlaylistsFile(playlists) {
   return normalized;
 }
 
-app.get('/api/playlists', async (_req, res) => {
+app.get('/api/playlists', asyncHandler(async (_req, res) => {
   res.json({ playlists: await readPlaylistsFile() });
-});
+}));
 
-app.put('/api/playlists', async (req, res) => {
-  try {
-    const playlists = await writePlaylistsFile(req.body?.playlists);
-    res.json({ playlists });
-  } catch (error) {
-    res.status(500).json({ error: 'Unable to save playlists' });
-  }
-});
+app.put('/api/playlists', asyncHandler(async (req, res) => {
+  const playlists = await writePlaylistsFile(req.body?.playlists);
+  res.json({ playlists });
+}));
 
-app.get('/api/netease/cookie', async (_req, res) => {
-  try {
-    const account = await getNeteaseAccount(browserNeteaseCookie);
-    res.json({
-      hasCookie: Boolean(browserNeteaseCookie),
-      valid: account.valid,
-      userId: account.userId,
-      nickname: account.nickname,
-    });
-  } catch (error) {
-    res.status(500).json({ error: 'Unable to check Netease cookie' });
-  }
-});
+app.get('/api/netease/cookie', asyncHandler(async (_req, res) => {
+  const account = await getNeteaseAccount(browserNeteaseCookie);
+  res.json({
+    hasCookie: Boolean(browserNeteaseCookie),
+    valid: account.valid,
+    userId: account.userId,
+    nickname: account.nickname,
+  });
+}));
 
-app.put('/api/netease/cookie', async (req, res) => {
-  try {
-    browserNeteaseCookie = normalizeNeteaseCookie(req.body?.cookie);
-    playableUrlCache.clear();
-    searchCache.clear();
-    const account = await getNeteaseAccount(browserNeteaseCookie);
-    res.json({ hasCookie: Boolean(browserNeteaseCookie), valid: account.valid, userId: account.userId, nickname: account.nickname });
-  } catch (error) {
-    res.status(500).json({ error: 'Unable to save Netease cookie' });
-  }
-});
+app.put('/api/netease/cookie', asyncHandler(async (req, res) => {
+  browserNeteaseCookie = normalizeNeteaseCookie(req.body?.cookie);
+  playableUrlCache.clear();
+  searchCache.clear();
+  const account = await getNeteaseAccount(browserNeteaseCookie);
+  res.json({ hasCookie: Boolean(browserNeteaseCookie), valid: account.valid, userId: account.userId, nickname: account.nickname });
+}));
 
-app.get('/api/netease/search', async (req, res) => {
-  try {
+app.get('/api/netease/search', asyncHandler(async (req, res) => {
     const keywords = String(req.query.keywords || '').trim();
     const requestedLimit = Number(req.query.limit || '30');
     const cookie = readNeteaseCookie(req);
@@ -350,171 +381,140 @@ app.get('/api/netease/search', async (req, res) => {
     }
 
     res.json(includeDebug ? { ...payload, debug: searchResult.debug } : payload);
-  } catch (error) {
-    res.status(500).json({ error: 'Netease search failed' });
+}));
+
+app.get('/api/netease/liked', asyncHandler(async (req, res) => {
+  const requestedLimit = Number(req.query.limit || '50');
+  const resultLimit = Number.isFinite(requestedLimit) ? Math.max(1, Math.min(requestedLimit, 80)) : 50;
+  const cookie = readNeteaseCookie(req);
+  const userPlaylists = await getUserPlaylists(cookie);
+
+  if (!userPlaylists.valid || userPlaylists.playlists.length === 0) {
+    res.status(401).json({ error: 'Netease cookie is invalid or expired', songs: [] });
+    return;
   }
-});
 
-app.get('/api/netease/liked', async (req, res) => {
-  try {
-    const requestedLimit = Number(req.query.limit || '50');
-    const resultLimit = Number.isFinite(requestedLimit) ? Math.max(1, Math.min(requestedLimit, 80)) : 50;
-    const cookie = readNeteaseCookie(req);
-    const userPlaylists = await getUserPlaylists(cookie);
+  const likedPlaylist = userPlaylists.playlists[0];
+  const songs = await getPlaylistPlayableSongs(String(likedPlaylist.id), cookie, resultLimit);
+  res.json({ songs, playlist: likedPlaylist });
+}));
 
-    if (!userPlaylists.valid || userPlaylists.playlists.length === 0) {
-      res.status(401).json({ error: 'Netease cookie is invalid or expired', songs: [] });
-      return;
-    }
+app.get('/api/netease/playlists', asyncHandler(async (req, res) => {
+  const cookie = readNeteaseCookie(req);
+  const userPlaylists = await getUserPlaylists(cookie);
 
-    const likedPlaylist = userPlaylists.playlists[0];
-    const songs = await getPlaylistPlayableSongs(String(likedPlaylist.id), cookie, resultLimit);
-    res.json({ songs, playlist: likedPlaylist });
-  } catch (error) {
-    res.status(500).json({ error: 'Netease liked songs failed' });
+  if (!userPlaylists.valid) {
+    res.status(401).json({ error: 'Netease cookie is invalid or expired', playlists: [] });
+    return;
   }
-});
 
-app.get('/api/netease/playlists', async (req, res) => {
-  try {
-    const cookie = readNeteaseCookie(req);
-    const userPlaylists = await getUserPlaylists(cookie);
+  res.json({ playlists: userPlaylists.playlists.slice(1) });
+}));
 
-    if (!userPlaylists.valid) {
-      res.status(401).json({ error: 'Netease cookie is invalid or expired', playlists: [] });
-      return;
-    }
+app.get('/api/netease/playlist', asyncHandler(async (req, res) => {
+  const id = String(req.query.id || '');
+  const requestedLimit = Number(req.query.limit || '50');
+  const resultLimit = Number.isFinite(requestedLimit) ? Math.max(1, Math.min(requestedLimit, 80)) : 50;
+  const cookie = readNeteaseCookie(req);
 
-    res.json({ playlists: userPlaylists.playlists.slice(1) });
-  } catch (error) {
-    res.status(500).json({ error: 'Netease playlists failed' });
+  if (!id) {
+    res.status(400).json({ error: 'Missing id' });
+    return;
   }
-});
 
-app.get('/api/netease/playlist', async (req, res) => {
-  try {
-    const id = String(req.query.id || '');
-    const requestedLimit = Number(req.query.limit || '50');
-    const resultLimit = Number.isFinite(requestedLimit) ? Math.max(1, Math.min(requestedLimit, 80)) : 50;
-    const cookie = readNeteaseCookie(req);
-
-    if (!id) {
-      res.status(400).json({ error: 'Missing id' });
-      return;
-    }
-
-    const account = await getNeteaseAccount(cookie);
-    if (!account.valid) {
-      res.status(401).json({ error: 'Netease cookie is invalid or expired', songs: [] });
-      return;
-    }
-
-    const songs = await getPlaylistPlayableSongs(id, cookie, resultLimit);
-    res.json({ songs });
-  } catch (error) {
-    res.status(500).json({ error: 'Netease playlist failed' });
+  const account = await getNeteaseAccount(cookie);
+  if (!account.valid) {
+    res.status(401).json({ error: 'Netease cookie is invalid or expired', songs: [] });
+    return;
   }
-});
 
-app.get('/api/netease/daily-recommend', async (req, res) => {
-  try {
-    const requestedLimit = Number(req.query.limit || '30');
-    const resultLimit = Number.isFinite(requestedLimit) ? Math.max(1, Math.min(requestedLimit, 50)) : 30;
-    const cookie = readNeteaseCookie(req);
-    const result = await getDailyRecommendSongs(cookie, resultLimit);
+  const songs = await getPlaylistPlayableSongs(id, cookie, resultLimit);
+  res.json({ songs });
+}));
 
-    if (!result.valid) {
-      res.status(401).json({ error: 'Netease cookie is invalid or expired', songs: [] });
-      return;
-    }
+app.get('/api/netease/daily-recommend', asyncHandler(async (req, res) => {
+  const requestedLimit = Number(req.query.limit || '30');
+  const resultLimit = Number.isFinite(requestedLimit) ? Math.max(1, Math.min(requestedLimit, 50)) : 30;
+  const cookie = readNeteaseCookie(req);
+  const result = await getDailyRecommendSongs(cookie, resultLimit);
 
-    res.json({ songs: result.songs });
-  } catch (error) {
-    res.status(500).json({ error: 'Netease daily recommend failed' });
+  if (!result.valid) {
+    res.status(401).json({ error: 'Netease cookie is invalid or expired', songs: [] });
+    return;
   }
-});
 
-app.get('/api/netease/lyric', async (req, res) => {
-  try {
-    const id = String(req.query.id || '');
-    const cookie = readNeteaseCookie(req);
-    if (!id) {
-      res.status(400).json({ error: 'Missing id' });
-      return;
-    }
+  res.json({ songs: result.songs });
+}));
 
-    const response = await fetch(`https://music.163.com/api/song/lyric?id=${encodeURIComponent(id)}&lv=-1&kv=-1&tv=-1`, {
-      headers: createNeteaseHeaders(cookie),
-    });
-    const data = await response.json();
-    res.json({
-      lyric: data?.lrc?.lyric || '',
-      translatedLyric: data?.tlyric?.lyric || '',
-    });
-  } catch (error) {
-    res.status(500).json({ error: 'Netease lyric failed' });
+app.get('/api/netease/lyric', asyncHandler(async (req, res) => {
+  const id = String(req.query.id || '');
+  const cookie = readNeteaseCookie(req);
+  if (!id) {
+    res.status(400).json({ error: 'Missing id' });
+    return;
   }
-});
 
-app.get('/api/netease/url', async (req, res) => {
-  try {
-    const id = String(req.query.id || '');
-    const cookie = readNeteaseCookie(req);
-    if (!id) {
-      res.status(400).json({ error: 'Missing id' });
-      return;
-    }
+  const response = await fetch(`https://music.163.com/api/song/lyric?id=${encodeURIComponent(id)}&lv=-1&kv=-1&tv=-1`, {
+    headers: createNeteaseHeaders(cookie),
+  });
+  const data = await response.json();
+  res.json({
+    lyric: data?.lrc?.lyric || '',
+    translatedLyric: data?.tlyric?.lyric || '',
+  });
+}));
 
-    res.json({ url: await getNeteasePlayableUrl(id, cookie) });
-  } catch (error) {
-    res.status(500).json({ error: 'Netease url failed' });
+app.get('/api/netease/url', asyncHandler(async (req, res) => {
+  const id = String(req.query.id || '');
+  const cookie = readNeteaseCookie(req);
+  if (!id) {
+    res.status(400).json({ error: 'Missing id' });
+    return;
   }
-});
 
-app.get('/api/netease/audio', async (req, res) => {
-  try {
-    const id = String(req.query.id || '');
-    const cookie = readNeteaseCookie(req);
-    if (!id) {
-      res.status(400).json({ error: 'Missing id' });
-      return;
-    }
+  res.json({ url: await getNeteasePlayableUrl(id, cookie) });
+}));
 
-    const playableUrl = await getNeteasePlayableUrl(id, cookie);
-    if (!playableUrl) {
-      res.status(404).json({ error: 'No playable url for this song' });
-      return;
-    }
-
-    const headers = createNeteaseHeaders(cookie);
-    if (req.headers.range) headers.Range = req.headers.range;
-
-    const audioResponse = await fetch(playableUrl, { headers });
-    res.status(audioResponse.status);
-    ['content-type', 'content-length', 'content-range', 'accept-ranges'].forEach((header) => {
-      const value = audioResponse.headers.get(header);
-      if (value) res.setHeader(header, value);
-    });
-
-    if (!res.getHeader('Content-Type')) res.setHeader('Content-Type', 'audio/mpeg');
-    if (audioResponse.body) {
-      const reader = audioResponse.body.getReader();
-      const pump = async () => {
-        const { done, value } = await reader.read();
-        if (done) {
-          res.end();
-          return;
-        }
-        res.write(Buffer.from(value), pump);
-      };
-      pump();
-    } else {
-      res.end();
-    }
-  } catch (error) {
-    res.status(500).json({ error: 'Netease audio proxy failed' });
+app.get('/api/netease/audio', asyncHandler(async (req, res) => {
+  const id = String(req.query.id || '');
+  const cookie = readNeteaseCookie(req);
+  if (!id) {
+    res.status(400).json({ error: 'Missing id' });
+    return;
   }
-});
+
+  const playableUrl = await getNeteasePlayableUrl(id, cookie);
+  if (!playableUrl) {
+    res.status(404).json({ error: 'No playable url for this song' });
+    return;
+  }
+
+  const headers = createNeteaseHeaders(cookie);
+  if (req.headers.range) headers.Range = req.headers.range;
+
+  const audioResponse = await fetch(playableUrl, { headers });
+  res.status(audioResponse.status);
+  ['content-type', 'content-length', 'content-range', 'accept-ranges'].forEach((header) => {
+    const value = audioResponse.headers.get(header);
+    if (value) res.setHeader(header, value);
+  });
+
+  if (!res.getHeader('Content-Type')) res.setHeader('Content-Type', 'audio/mpeg');
+  if (audioResponse.body) {
+    const reader = audioResponse.body.getReader();
+    const pump = async () => {
+      const { done, value } = await reader.read();
+      if (done) {
+        res.end();
+        return;
+      }
+      res.write(Buffer.from(value), pump);
+    };
+    pump();
+  } else {
+    res.end();
+  }
+}));
 
 // ===== SoulScape Auth API =====
 import crypto from 'node:crypto';
@@ -531,45 +531,63 @@ function writeUsers(users) {
   writeFileSync(USERS_FILE, JSON.stringify(users, null, 2));
 }
 
-app.post('/api/auth/register', async (req, res) => {
-  try {
-    const { username, password, nickname } = req.body;
-    if (!username || !password || !nickname) return res.status(400).json({ error: '请填写完整' });
-    const users = readUsers();
-    if (users[username]) return res.status(400).json({ error: '用户名已存在' });
-    const hash = crypto.createHash('sha256').update(password).digest('hex');
-    const token = crypto.randomBytes(32).toString('hex');
-    users[username] = { username, password: hash, nickname, token };
-    writeUsers(users);
-    res.json({ token, user: { username, nickname } });
-  } catch (e) { res.status(500).json({ error: '注册失败' }); }
-});
+const AUTH_RULES = {
+  username: [
+    { required: true, message: '请输入用户名' },
+    { minLength: 2, message: '用户名至少 2 个字符' },
+    { maxLength: 20, message: '用户名不能超过 20 个字符' },
+    { pattern: /^[a-zA-Z0-9_一-龥]+$/, message: '用户名只能包含中英文、数字和下划线' },
+  ],
+  password: [
+    { required: true, message: '请输入密码' },
+    { minLength: 6, message: '密码至少 6 个字符' },
+    { maxLength: 64, message: '密码不能超过 64 个字符' },
+  ],
+  nickname: [
+    { required: true, message: '请输入昵称' },
+    { maxLength: 16, message: '昵称不能超过 16 个字符' },
+  ],
+};
 
-app.post('/api/auth/login', async (req, res) => {
-  try {
-    const { username, password } = req.body;
-    const users = readUsers();
-    const user = users[username];
-    if (!user) return res.status(400).json({ error: '用户名或密码错误' });
-    const hash = crypto.createHash('sha256').update(password).digest('hex');
-    if (hash !== user.password) return res.status(400).json({ error: '用户名或密码错误' });
-    const token = crypto.randomBytes(32).toString('hex');
-    user.token = token;
-    writeUsers(users);
-    res.json({ token, user: { username: user.username, nickname: user.nickname } });
-  } catch (e) { res.status(500).json({ error: '登录失败' }); }
-});
+app.post('/api/auth/register', asyncHandler(async (req, res) => {
+  const { username, password, nickname } = req.body;
+  const err = validate(req.body, AUTH_RULES);
+  if (err) return res.status(400).json({ error: err });
+  const users = readUsers();
+  if (users[username]) return res.status(400).json({ error: '用户名已存在' });
+  const hash = crypto.createHash('sha256').update(password).digest('hex');
+  const token = crypto.randomBytes(32).toString('hex');
+  users[username] = { username, password: hash, nickname, token };
+  writeUsers(users);
+  res.json({ token, user: { username, nickname } });
+}));
 
-app.get('/api/auth/me', async (req, res) => {
-  try {
-    const token = (req.headers.authorization || '').replace('Bearer ', '');
-    if (!token) return res.status(401).json({ error: '未登录' });
-    const users = readUsers();
-    const user = Object.values(users).find(u => u.token === token);
-    if (!user) return res.status(401).json({ error: '登录已过期' });
-    res.json({ user: { username: user.username, nickname: user.nickname } });
-  } catch (e) { res.status(500).json({ error: '获取失败' }); }
-});
+app.post('/api/auth/login', asyncHandler(async (req, res) => {
+  const { username, password } = req.body;
+  const err = validate(req.body, {
+    username: AUTH_RULES.username,
+    password: AUTH_RULES.password,
+  });
+  if (err) return res.status(400).json({ error: err });
+  const users = readUsers();
+  const user = users[username];
+  if (!user) return res.status(400).json({ error: '用户名或密码错误' });
+  const hash = crypto.createHash('sha256').update(password).digest('hex');
+  if (hash !== user.password) return res.status(400).json({ error: '用户名或密码错误' });
+  const token = crypto.randomBytes(32).toString('hex');
+  user.token = token;
+  writeUsers(users);
+  res.json({ token, user: { username: user.username, nickname: user.nickname } });
+}));
+
+app.get('/api/auth/me', asyncHandler(async (req, res) => {
+  const token = (req.headers.authorization || '').replace('Bearer ', '');
+  if (!token) return res.status(401).json({ error: '未登录' });
+  const users = readUsers();
+  const user = Object.values(users).find(u => u.token === token);
+  if (!user) return res.status(401).json({ error: '登录已过期' });
+  res.json({ user: { username: user.username, nickname: user.nickname } });
+}));
 
 // ===== SoulScape Chat API =====
 const LLM_API_KEY = process.env.LLM_API_KEY || '';
@@ -587,89 +605,76 @@ function buildSystemPrompt(style, emotion, posture) {
   return styles[style] || styles['温柔陪伴'];
 }
 
-app.post('/api/chat/send', async (req, res) => {
-  try {
-    const { text, emotion, posture, aiStyle, history } = req.body;
-    if (!text) return res.status(400).json({ error: '请输入内容' });
+app.post('/api/chat/send', asyncHandler(async (req, res) => {
+  const { text, emotion, posture, aiStyle, history } = req.body;
+  if (!text || String(text).trim().length === 0) return res.status(400).json({ error: '请输入内容' });
+  if (String(text).length > 500) return res.status(400).json({ error: '消息不能超过 500 个字符' });
 
-    const systemPrompt = buildSystemPrompt(aiStyle || '温柔陪伴', emotion || '中性', posture || '正常');
-    const messages = [
-      { role: 'system', content: systemPrompt },
-      ...(history || []).map(h => ({ role: h.role, content: h.content })),
-      { role: 'user', content: text }
-    ];
+  const systemPrompt = buildSystemPrompt(aiStyle || '温柔陪伴', emotion || '中性', posture || '正常');
+  const messages = [
+    { role: 'system', content: systemPrompt },
+    ...(history || []).slice(-20).map(h => ({ role: h.role, content: h.content })),
+    { role: 'user', content: String(text).trim() }
+  ];
 
-    const response = await fetch(`${LLM_BASE_URL}/chat/completions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${LLM_API_KEY}` },
-      body: JSON.stringify({ model: LLM_MODEL, messages, temperature: 0.8, max_tokens: 300 })
-    });
+  const response = await fetch(`${LLM_BASE_URL}/chat/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${LLM_API_KEY}` },
+    body: JSON.stringify({ model: LLM_MODEL, messages, temperature: 0.8, max_tokens: 300 })
+  });
 
-    const data = await response.json();
-    const reply = data.choices?.[0]?.message?.content || '我在听...';
-    res.json({ reply });
-  } catch (e) {
-    console.error('Chat error:', e.message);
-    res.status(500).json({ error: 'AI 回复失败' });
-  }
-});
+  const data = await response.json();
+  const reply = data.choices?.[0]?.message?.content || '我在听...';
+  res.json({ reply });
+}));
 
-app.post('/api/chat/generate-diary', async (req, res) => {
-  try {
-    const { messages } = req.body;
-    const prompt = `将这段对话写成一篇50-100字的温暖日记，返回JSON: {"title":"...","content":"..."}\n\n对话：\n${messages.map(m => (m.role === 'user' ? '用户' : 'AI') + '：' + m.content).join('\n')}`;
+app.post('/api/chat/generate-diary', asyncHandler(async (req, res) => {
+  const { messages } = req.body;
+  if (!messages || !Array.isArray(messages)) return res.status(400).json({ error: '缺少对话内容' });
+  const prompt = `将这段对话写成一篇50-100字的温暖日记，返回JSON: {"title":"...","content":"..."}\n\n对话：\n${messages.map(m => (m.role === 'user' ? '用户' : 'AI') + '：' + m.content).join('\n')}`;
 
-    const response = await fetch(`${LLM_BASE_URL}/chat/completions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${LLM_API_KEY}` },
-      body: JSON.stringify({ model: LLM_MODEL, messages: [{ role: 'user', content: prompt }], temperature: 0.7, max_tokens: 300, response_format: { type: 'json_object' } })
-    });
+  const response = await fetch(`${LLM_BASE_URL}/chat/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${LLM_API_KEY}` },
+    body: JSON.stringify({ model: LLM_MODEL, messages: [{ role: 'user', content: prompt }], temperature: 0.7, max_tokens: 300, response_format: { type: 'json_object' } })
+  });
 
-    const data = await response.json();
-    try { res.json({ diary: JSON.parse(data.choices?.[0]?.message?.content || '{}') }); }
-    catch { res.json({ diary: { title: '今日对话', content: '今天你聊了一些心里话。' } }); }
-  } catch (e) {
-    res.status(500).json({ error: '生成失败' });
-  }
-});
+  const data = await response.json();
+  try { res.json({ diary: JSON.parse(data.choices?.[0]?.message?.content || '{}') }); }
+  catch { res.json({ diary: { title: '今日对话', content: '今天你聊了一些心里话。' } }); }
+}));
 
-app.post('/api/image/analyze', async (req, res) => {
-  try {
-    const { imageBase64 } = req.body;
-    const response = await fetch(`${LLM_BASE_URL}/chat/completions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${LLM_API_KEY}` },
-      body: JSON.stringify({
-        model: LLM_MODEL,
-        messages: [{ role: 'user', content: [{ type: 'text', text: '描述这张照片的内容和情绪，温暖中文，60字以内。' }, { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${imageBase64}` } }] }],
-        max_tokens: 200
-      })
-    });
-    const data = await response.json();
-    res.json({ analysis: data.choices?.[0]?.message?.content || '值得珍藏的瞬间。' });
-  } catch (e) {
-    res.status(500).json({ error: '分析失败' });
-  }
-});
+app.post('/api/image/analyze', asyncHandler(async (req, res) => {
+  const { imageBase64 } = req.body;
+  if (!imageBase64) return res.status(400).json({ error: '缺少图片数据' });
+  const response = await fetch(`${LLM_BASE_URL}/chat/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${LLM_API_KEY}` },
+    body: JSON.stringify({
+      model: LLM_MODEL,
+      messages: [{ role: 'user', content: [{ type: 'text', text: '描述这张照片的内容和情绪，温暖中文，60字以内。' }, { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${imageBase64}` } }] }],
+      max_tokens: 200
+    })
+  });
+  const data = await response.json();
+  res.json({ analysis: data.choices?.[0]?.message?.content || '值得珍藏的瞬间。' });
+}));
 
-app.post('/api/life-analysis', async (req, res) => {
-  try {
-    const { familyBg, experiences } = req.body;
-    const response = await fetch(`${LLM_BASE_URL}/chat/completions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${LLM_API_KEY}` },
-      body: JSON.stringify({
-        model: LLM_MODEL,
-        messages: [{ role: 'system', content: '你是资深心理咨询师。请用温暖专业的中文分析用户成长背景对TA的影响，并给建设性建议。800字以内。' }, { role: 'user', content: `原生家庭：${familyBg}\n\n关键经历：${experiences}\n\n请分析。` }],
-        temperature: 0.6, max_tokens: 1500
-      })
-    });
-    const data = await response.json();
-    res.json({ report: data.choices?.[0]?.message?.content || '分析生成中...' });
-  } catch (e) {
-    res.status(500).json({ error: '分析失败' });
-  }
-});
+app.post('/api/life-analysis', asyncHandler(async (req, res) => {
+  const { familyBg, experiences } = req.body;
+  if (!familyBg && !experiences) return res.status(400).json({ error: '请至少填写一项' });
+  const response = await fetch(`${LLM_BASE_URL}/chat/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${LLM_API_KEY}` },
+    body: JSON.stringify({
+      model: LLM_MODEL,
+      messages: [{ role: 'system', content: '你是资深心理咨询师。请用温暖专业的中文分析用户成长背景对TA的影响，并给建设性建议。800字以内。' }, { role: 'user', content: `原生家庭：${familyBg || '未提供'}\n\n关键经历：${experiences || '未提供'}\n\n请分析。` }],
+      temperature: 0.6, max_tokens: 1500
+    })
+  });
+  const data = await response.json();
+  res.json({ report: data.choices?.[0]?.message?.content || '分析生成中...' });
+}));
 
 app.use(express.static(path.join(__dirname, 'dist')));
 app.get('*', (_req, res) => {
