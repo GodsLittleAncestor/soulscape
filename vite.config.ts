@@ -560,6 +560,19 @@ export default defineConfig(() => {
         const LLM_URL = process.env.LLM_BASE_URL || 'https://api.deepseek.com';
         const LLM_M = process.env.LLM_MODEL || 'deepseek-chat';
 
+        // Helper: parse JSON body from vite middleware
+        function parseBody(req: any): Promise<any> {
+          return new Promise((resolve, reject) => {
+            const chunks: Buffer[] = [];
+            req.on('data', (c: Buffer) => chunks.push(c));
+            req.on('end', () => {
+              try { resolve(JSON.parse(Buffer.concat(chunks).toString())); }
+              catch { resolve({}); }
+            });
+            req.on('error', reject);
+          });
+        }
+
         // Simple user store (JSON file)
         const USERS_FILE = path.resolve(__dirname, 'data', 'users.json');
         function readUsers(): Record<string, { username: string; password: string; nickname: string; token?: string }> {
