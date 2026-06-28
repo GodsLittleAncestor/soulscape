@@ -171,7 +171,7 @@ export default function App() {
         activeCustomThemeId={activeCustomThemeId}
         themeRotation={themeRotation}
         groundEqSettings={groundEqSettings}
-        showPlayerPanel={false}
+        showPlayerPanel={showPlayerPanel}
         showChat={showChat}
         setShowChat={setShowChat}
         emotion={emotion}
